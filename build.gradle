@@ -30,6 +30,21 @@ loom {
 	}
 }
 
+// Game tests: ./gradlew runGameTest (not part of "build")
+// They run in a headless server (no client, no window), from the "gametest" source set, and are not part of the jar.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "harous-leashed-fences-test"
+		enableClientGameTests = false
+	}
+}
+
+// Loom makes "check" (and so "build") run the game tests. Keep them a separate step.
+tasks.named("check") {
+	setDependsOn(dependsOn.findAll { it != "runGameTest" })
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"

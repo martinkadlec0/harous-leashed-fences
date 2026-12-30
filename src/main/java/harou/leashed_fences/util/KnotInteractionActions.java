@@ -9,9 +9,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.gameevent.GameEvent;
 
 public class KnotInteractionActions {
+	/**
+	 * Check if a new lead can go from this knot to the player: no player leads the knot yet, and it is close enough.
+	 */
+	public static boolean canConnectKnotToPlayer(Player player, LeashFenceKnotEntity knot) {
+		return !KnotInteractionHelper.isLedByPlayer(knot)
+			&& player.distanceToSqr(knot) <= 100.0; // 10 blocks squared (same as vanilla)
+	}
+
 	public static InteractionResult connectKnotToPlayer(Player player, LeashFenceKnotEntity knot) {
-		double distance = player.distanceToSqr(knot);
-		if (distance <= 100.0) { // 10 blocks squared (same as vanilla)
+		if (canConnectKnotToPlayer(player, knot)) {
 			KnotInteractionHelper.consumeLead(player);
 			((Leashable)knot).setLeashedTo(player, true);
 			knot.gameEvent(GameEvent.BLOCK_ATTACH, player);

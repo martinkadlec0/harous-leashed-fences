@@ -72,6 +72,7 @@
 - A mob or knot is only handed over (tied to a knot or picked up by the player) if it is within the lead's snap distance (12 blocks) of the new holder. What is too far stays where it is
 - A new fence-to-fence connection longer than the snap distance is removed right away and its lead dropped
 - Two fences can only be connected once. Tying a led knot to a fence it is already connected to drops that lead
+- A knot has one lead of its own. While another player leads a knot, it can't be connected to you, and a fence connection ending at it can't be picked up (Vanilla refuses a mob another player leads the same way). Everything else still works on that knot
 - One click on a knot never does both: if the player leads something, it is tied to the knot and nothing is picked up
 
 # Knot lifetime
