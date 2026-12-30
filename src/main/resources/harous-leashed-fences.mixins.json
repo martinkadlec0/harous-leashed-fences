@@ -6,6 +6,7 @@
 		"EntityMixin",
 		"FenceBlockMixin",
 		"LeashFenceKnotEntityMixin",
+		"LevelEntitiesAccessor",
 		"LeadItemMixin"
 	],
 	"client": [

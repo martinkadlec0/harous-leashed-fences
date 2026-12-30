@@ -1,12 +1,16 @@
 package harou.leashed_fences.util;
 
 import harou.leashed_fences.api.KnotConnectionAccess;
+import harou.leashed_fences.mixin.LevelEntitiesAccessor;
+import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.LeadItem;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.gameevent.GameEvent;
 
 /**
@@ -16,6 +20,11 @@ public class KnotInteractionHelper {
 	
 	/**
 	 * Information about what entities a player is holding.
+	 *
+	 * Mobs are found the way vanilla finds them, in the area around the holder (Leashable.leashableLeashedTo).
+	 * That is not enough for knots: a mob follows its holder, a knot stays on its fence, and with a mod that stops
+	 * leads from breaking the holder can walk any distance away from it. So knots are looked for among all
+	 * loaded entities.
 	 */
 	public static class HeldEntities {
 		public final List<Leashable> all;
@@ -25,7 +34,16 @@ public class KnotInteractionHelper {
 		public final boolean hasKnots;
 		
 		public HeldEntities(Entity entity) {
-			this.all = Leashable.leashableLeashedTo(entity);
+			List<Leashable> all = new ArrayList<>(Leashable.leashableLeashedTo(entity));
+			var loadedEntities = ((LevelEntitiesAccessor) entity.level()).leashedFences$getEntities();
+			loadedEntities.get(EntityTypeTest.forClass(LeashFenceKnotEntity.class), AbortableIterationConsumer.forConsumer(knot -> {
+				Leashable leashable = (Leashable) knot;
+				if (leashable.getLeashHolder() == entity && !all.contains(leashable)) {
+					all.add(leashable);
+				}
+			}));
+
+			this.all = all;
 			this.mobs = all.stream()
 				.filter(l -> !(l instanceof LeashFenceKnotEntity)).toList();
 			this.knots = all.stream()
@@ -166,7 +184,9 @@ public class KnotInteractionHelper {
 		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
 		boolean clearedConnections = manager.clearAllConnections(knot, true);
 
-		knot.gameEvent(GameEvent.BLOCK_DETACH, player);
+		if (clearedConnections) {
+			knot.gameEvent(GameEvent.BLOCK_DETACH, player);
+		}
 
 		return clearedConnections;
 	}

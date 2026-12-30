@@ -9,7 +9,8 @@
 	],
 	"entrypoints": {
 		"fabric-gametest": [
-			"harou.leashed_fences.test.InteractionTests"
+			"harou.leashed_fences.test.InteractionTests",
+			"harou.leashed_fences.test.ConnectionTests"
 		]
 	}
 }

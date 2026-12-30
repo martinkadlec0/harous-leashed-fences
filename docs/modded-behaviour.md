@@ -71,6 +71,8 @@
 - A new connection between a knot and the player needs the player within 10 blocks of the knot, and uses up one lead (from the main hand if it holds leads, otherwise from the off-hand; none in creative)
 - A mob or knot is only handed over (tied to a knot or picked up by the player) if it is within the lead's snap distance (12 blocks) of the new holder. What is too far stays where it is
 - A new fence-to-fence connection longer than the snap distance is removed right away and its lead dropped
+- The snap distance is the one the game uses for every lead, so a mod that changes it changes these two limits as well. With a mod that makes leads unbreakable (no snap distance at all), two fences can be connected at any distance
+- A knot that the player leads has to be loaded to be tied to a fence. Far enough away it is not, and then a click on a fence does not see it
 - Two fences can only be connected once. Tying a led knot to a fence it is already connected to drops that lead
 - A knot has one lead of its own. While another player leads a knot, it can't be connected to you, and a fence connection ending at it can't be picked up (Vanilla refuses a mob another player leads the same way). Everything else still works on that knot
 - One click on a knot never does both: if the player leads something, it is tied to the knot and nothing is picked up
@@ -80,3 +82,6 @@
 - Punching (left-click) the knot: the knot is removed, its mobs are released, and the leads of its mobs and of its fence connections drop
 - The fence is broken: the knot is removed at once (Vanilla: at the knot's next check, up to 5 seconds later)
 - Knots are saved with the world, together with their connections (Vanilla does not save knots)
+- A knot with a lead to a player or to another knot is drawn, with those leads, at any distance at which the client knows about it (Vanilla stops drawing a knot at 32 blocks)
+- A connection is only removed (and its lead dropped) when the knot at its other end is gone: the place where that knot should be is loaded, and the knot is not there. While that place is not loaded, the connection waits. So a connection survives its two fences loading at different times, and one end of a long connection being too far to be loaded
+- Picking up or dropping the fence connections of a knot only affects the connections whose other knot is loaded

@@ -75,7 +75,9 @@ public class KnotInteractionActions {
 			}
 			knot.playSound(SoundEvents.LEAD_UNTIED);
 		} else {
-			KnotInteractionHelper.discardCustomConnections(knot, player);
+			if (!KnotInteractionHelper.discardCustomConnections(knot, player)) {
+				return InteractionResult.PASS;
+			}
 			knot.playSound(SoundEvents.LEAD_UNTIED);
 		}
 		return InteractionResult.SUCCESS_SERVER;

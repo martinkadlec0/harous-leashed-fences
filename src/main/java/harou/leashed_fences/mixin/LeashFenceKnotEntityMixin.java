@@ -217,6 +217,24 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 	}
 
 	/**
+	 * Vanilla stops drawing a knot 32 blocks from the camera. That is fine for a knot that only holds mobs: each
+	 * mob draws its own lead. But the lead from a knot to a player, and the lead between two knots, are drawn by
+	 * the knot, so they would disappear with it while their other end is right in front of the camera.
+	 * A knot with such a lead is drawn as long as the client knows about it.
+	 *
+	 * This asks for the holder and not isLeashed(): the client only gets the holder's id, and isLeashed() says
+	 * no until something has looked the holder up. For a knot that is the drawing this method decides on.
+	 *
+	 * @see LeashFenceKnotEntity#shouldRenderAtSqrDistance
+	 */
+	@Inject(method = "shouldRenderAtSqrDistance", at = @At("HEAD"), cancellable = true)
+	private void onShouldRenderAtSqrDistance(double distance, CallbackInfoReturnable<Boolean> cir) {
+		if (this.getLeashHolder() != null || this.connectionManager.hasConnections()) {
+			cir.setReturnValue(true);
+		}
+	}
+
+	/**
 	 * Completely custom interaction logic for knot-to-knot connections.
 	 * Preserves vanilla behavior for mobs while adding fence-to-fence support.
 	 * 
