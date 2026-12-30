@@ -65,11 +65,20 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 		if (self.level() instanceof ServerLevel serverWorld) {
 			var leashableKnot = (LeashFenceKnotEntity & Leashable) (Object) self;
 
-			// Handle vanilla leash distance checking (when this knot is being held by a player)
+			// Handle the vanilla lead of this knot (when a player leads it): the distance check, and getting the
+			// lead back after the world was loaded.
 			// BlockAttachedEntity.tick() doesn't call super.tick(), which means Entity.tick()'s leash logic wouldn't run
-			// and so we must manually call Leashable.tickLeash() here
-			if (this.isLeashed()) {
+			// and so we must manually call Leashable.tickLeash() here.
+			// Not only when isLeashed(): a lead that was just loaded has no holder yet, only the holder's UUID,
+			// and it is tickLeash that looks the holder up.
+			if (this.leashData != null) {
 				Leashable.tickLeash(serverWorld, leashableKnot);
+
+				// When the holder of a loaded lead does not show up, tickLeash drops the lead without telling the
+				// knot (onLeashRemoved), which may have nothing left then.
+				if (this.leashData == null && !this.isRemoved() && KnotInteractionHelper.shouldRemoveKnot(self)) {
+					self.discard();
+				}
 			}
 
 			// Handles removing lead connections when their knots get discarded/killed
