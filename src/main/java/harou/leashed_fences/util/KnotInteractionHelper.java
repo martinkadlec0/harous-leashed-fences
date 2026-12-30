@@ -179,6 +179,9 @@ public class KnotInteractionHelper {
 	
 	/**
 	 * Pick up custom connections and transition them to vanilla system (player holds the leads).
+	 * A connection whose other knot is too far from the player for a lead stays as it is, the same way vanilla
+	 * leaves a mob on the knot when it is too far to be handed over.
+	 * @return true if at least one connection was picked up
 	 */
 	public static boolean pickupCustomConnections(LeashFenceKnotEntity knot, Entity player) {
 		if (!(knot instanceof KnotConnectionAccess access)) {
@@ -188,20 +191,27 @@ public class KnotInteractionHelper {
 		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
 		List<LeashFenceKnotEntity> connectedKnots = manager.getConnectedKnots(knot);
 
+		boolean pickedUp = false;
+
 		for (LeashFenceKnotEntity connectedKnot : connectedKnots) {
-			// Add knot-player connection first to avoid removing knot
-			double distance = player.distanceToSqr(connectedKnot);
-			if (distance <= 100.0) { // 10 blocks squared
-				((Leashable)connectedKnot).setLeashedTo(player, true);
+			Leashable leashable = (Leashable) connectedKnot;
+			if (!leashable.canHaveALeashAttachedTo(player)) {
+				continue;
 			}
+
+			// Add knot-player connection first to avoid removing knot
+			leashable.setLeashedTo(player, true);
 
 			// Remove knot-to-knot connections player picked up
 			KnotConnectionManager.removeConnection(knot, connectedKnot, false);
+			pickedUp = true;
 		}
-		
-		knot.gameEvent(GameEvent.BLOCK_DETACH, player);
 
-		return connectedKnots.size() > 0;
+		if (pickedUp) {
+			knot.gameEvent(GameEvent.BLOCK_DETACH, player);
+		}
+
+		return pickedUp;
 	}
 }
 
