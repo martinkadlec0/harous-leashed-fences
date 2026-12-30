@@ -2,6 +2,7 @@ package harou.leashed_fences.util;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import harou.leashed_fences.api.KnotConnectionAccess;
 import harou.leashed_fences.network.KnotConnectionSyncS2CPacket;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -53,13 +54,10 @@ public class KnotConnectionManager {
 	private final Map<UUID, @Nullable BlockPos> connections = new HashMap<>();
 
 	public void checkDistance(LeashFenceKnotEntity self) {
-		var knots = this.getConnectedKnots(self);
-		if (!(self instanceof Leashable leashableSelf)) return;
+		Leashable leashableSelf = (Leashable) self;
 
-		for (var knot : knots) {
-			if (!(knot instanceof Leashable leashableKnot)) continue;
-			double d = leashableSelf.leashDistanceTo(knot);
-			if (d > leashableKnot.leashSnapDistance()) {
+		for (var knot : this.getConnectedKnots(self)) {
+			if (leashableSelf.leashDistanceTo(knot) > leashableSelf.leashSnapDistance()) {
 				removeConnection(self, knot, true);
 			}
 		}
@@ -166,14 +164,13 @@ public class KnotConnectionManager {
 		boolean removedB = managerB.removeEntry(knotA.getUUID());
 
 		if (removedA) {
-			if (knotA instanceof Leashable leashableA) leashableA.onLeashRemoved();
-			knotA.notifyLeasheeRemoved((Leashable) knotB);
+			// Removes the knot if this was the last thing it had
+			KnotInteractionHelper.removeIfUnused(knotA);
 			if (!knotA.isRemoved() && knotA.level() instanceof ServerLevel) KnotConnectionSyncS2CPacket.sendToTracking(knotA);
 		}
 
 		if (removedB) {
-			if (knotB instanceof Leashable leashableB) leashableB.onLeashRemoved();
-			knotB.notifyLeasheeRemoved((Leashable) knotA);
+			KnotInteractionHelper.removeIfUnused(knotB);
 			if (!knotB.isRemoved() && knotB.level() instanceof ServerLevel) KnotConnectionSyncS2CPacket.sendToTracking(knotB);
 		}
 
@@ -197,7 +194,7 @@ public class KnotConnectionManager {
 
 		if (removed) {
 			// Removes the knot if this was the last thing it had
-			if (knot instanceof Leashable leashable) leashable.onLeashRemoved();
+			KnotInteractionHelper.removeIfUnused(knot);
 			if (!knot.isRemoved() && knot.level() instanceof ServerLevel) KnotConnectionSyncS2CPacket.sendToTracking(knot);
 		}
 
@@ -313,9 +310,6 @@ public class KnotConnectionManager {
 	 * Helper to get the connection manager from a LeashKnotEntity
 	 */
 	public static KnotConnectionManager getManager(LeashFenceKnotEntity knot) {
-		if (knot instanceof harou.leashed_fences.api.KnotConnectionAccess access) {
-			return access.leashedFences$getConnectionManager();
-		}
-		throw new IllegalStateException("LeashKnotEntity does not implement KnotConnectionAccess!");
+		return ((KnotConnectionAccess) knot).leashedFences$getConnectionManager();
 	}
 }

@@ -1,6 +1,5 @@
 package harou.leashed_fences.util;
 
-import harou.leashed_fences.api.KnotConnectionAccess;
 import harou.leashed_fences.mixin.LevelEntitiesAccessor;
 import java.util.ArrayList;
 import java.util.List;
@@ -91,25 +90,22 @@ public class KnotInteractionHelper {
 	}
 
 	/**
-	 * Check if a knot should be removed (has no connections of any type).
+	 * Check if a knot should be removed: no mob is tied to it, it has no lead of its own (also not one that was
+	 * just loaded and is still waiting for its holder), and no connection to another knot.
 	 */
 	public static boolean shouldRemoveKnot(LeashFenceKnotEntity knot) {
-		// Check vanilla connections
-		boolean hasVanillaConnections = !Leashable.leashableLeashedTo(knot).isEmpty();
-		
-		// Check if being held by player
-		boolean isBeingLeashed = false;
-		if (knot instanceof Leashable leashable) {
-			isBeingLeashed = leashable.isLeashed();
+		return Leashable.leashableLeashedTo(knot).isEmpty()
+			&& !((Leashable) knot).mayBeLeashed()
+			&& !KnotConnectionManager.getManager(knot).hasConnections();
+	}
+
+	/**
+	 * Removes the knot if nothing is left on it.
+	 */
+	public static void removeIfUnused(LeashFenceKnotEntity knot) {
+		if (!knot.isRemoved() && shouldRemoveKnot(knot)) {
+			knot.discard();
 		}
-		
-		// Check custom connections
-		boolean hasCustomConnections = false;
-		if (knot instanceof KnotConnectionAccess access) {
-			hasCustomConnections = access.leashedFences$getConnectionManager().hasConnections();
-		}
-		
-		return !hasVanillaConnections && !isBeingLeashed && !hasCustomConnections;
 	}
 	
 	/**
@@ -177,12 +173,7 @@ public class KnotInteractionHelper {
 	 * Also removes connected knots if they have no remaining connections.
 	 */
 	public static boolean discardCustomConnections(LeashFenceKnotEntity knot, Entity player) {
-		if (!(knot instanceof KnotConnectionAccess access)) {
-			return false;
-		}
-		
-		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
-		boolean clearedConnections = manager.clearAllConnections(knot, true);
+		boolean clearedConnections = KnotConnectionManager.getManager(knot).clearAllConnections(knot, true);
 
 		if (clearedConnections) {
 			knot.gameEvent(GameEvent.BLOCK_DETACH, player);
@@ -199,12 +190,7 @@ public class KnotInteractionHelper {
 	 * @return true if at least one connection was picked up
 	 */
 	public static boolean pickupCustomConnections(LeashFenceKnotEntity knot, Entity player) {
-		if (!(knot instanceof KnotConnectionAccess access)) {
-			return false;
-		}
-		
-		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
-		List<LeashFenceKnotEntity> connectedKnots = manager.getConnectedKnots(knot);
+		List<LeashFenceKnotEntity> connectedKnots = KnotConnectionManager.getManager(knot).getConnectedKnots(knot);
 
 		boolean pickedUp = false;
 

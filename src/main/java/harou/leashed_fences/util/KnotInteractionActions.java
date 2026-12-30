@@ -1,6 +1,7 @@
 package harou.leashed_fences.util;
 
 import harou.leashed_fences.util.KnotInteractionHelper.HeldEntities;
+import java.util.List;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Leashable;
@@ -25,17 +26,29 @@ public class KnotInteractionActions {
 			knot.playSound(SoundEvents.LEAD_TIED);
 			return InteractionResult.SUCCESS;
 		}
+
+		// The knot may have been made for this click
+		KnotInteractionHelper.removeIfUnused(knot);
 		return InteractionResult.PASS;
 	}
 
 	public static InteractionResult dropKnotToPlayerConnection(Player player, LeashFenceKnotEntity knot) {
-		((Leashable)knot).dropLeash();
+		// The same as Vanilla does for a mob: in creative mode no lead was used up, so none comes back
+		if (player.hasInfiniteMaterials()) {
+			((Leashable)knot).removeLeash();
+		} else {
+			((Leashable)knot).dropLeash();
+		}
 		knot.gameEvent(GameEvent.BLOCK_DETACH, player);
 		knot.playSound(SoundEvents.LEAD_UNTIED);
 		return InteractionResult.SUCCESS_SERVER;
 	}
 
-	public static InteractionResult passLeadsFromPlayerToKnot(Player player, LeashFenceKnotEntity knot, boolean playSound) {
+	/**
+	 * Ties everything the player leads to the knot. The knot can be a new one: it is removed again when nothing
+	 * could be tied to it (everything too far away), the same as Vanilla does.
+	 */
+	public static InteractionResult passLeadsFromPlayerToKnot(Player player, LeashFenceKnotEntity knot) {
 		HeldEntities held = new HeldEntities(player);
 
 		boolean newCustomConnection = KnotInteractionHelper.createCustomConnections(
@@ -47,21 +60,30 @@ public class KnotInteractionActions {
 
 		if (newVanillaConnection || newCustomConnection) {
 			knot.gameEvent(GameEvent.BLOCK_ATTACH, player);
-			if (playSound) knot.playSound(SoundEvents.LEAD_TIED);
+			knot.playSound(SoundEvents.LEAD_TIED);
 		}
 		
 		KnotConnectionManager.getManager(knot).checkDistance(knot);
+		KnotInteractionHelper.removeIfUnused(knot);
 		
 		return InteractionResult.SUCCESS_SERVER;
 	}
 
-	public static InteractionResult passMobsFromKnotToPlayer(Player player, LeashFenceKnotEntity knot) {
-		HeldEntities held = new HeldEntities(knot);
+	/**
+	 * Hands the mobs of the knot over to the player. A mob that is too far from the player stays on the knot.
+	 */
+	public static InteractionResult passMobsFromKnotToPlayer(Player player, LeashFenceKnotEntity knot, List<Leashable> mobs) {
+		boolean pickedUp = false;
 
-		for (Leashable leashable : held.mobs) {
+		for (Leashable leashable : mobs) {
 			if (leashable.canHaveALeashAttachedTo(player)) {
 				leashable.setLeashedTo(player, true);
+				pickedUp = true;
 			}
+		}
+
+		if (!pickedUp) {
+			return InteractionResult.PASS;
 		}
 
 		knot.playSound(SoundEvents.LEAD_UNTIED);

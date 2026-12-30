@@ -1,6 +1,5 @@
 package harou.leashed_fences.network;
 
-import harou.leashed_fences.api.KnotConnectionAccess;
 import harou.leashed_fences.util.KnotConnectionManager;
 
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
@@ -12,7 +11,6 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 
 import java.util.HashSet;
@@ -43,17 +41,7 @@ public record KnotConnectionSyncS2CPacket(int knotEntityId, Set<UUID> connectedK
 	 * Sends connection data for a knot to all players tracking it
 	 */
 	public static void sendToTracking(LeashFenceKnotEntity knot) {
-		if (knot.level().isClientSide()) {
-			return;
-		}
-		
-		if (!(knot instanceof KnotConnectionAccess access)) {
-			return;
-		}
-		
-		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
-		Set<UUID> connections = manager.getConnectedUuids();
-		
+		Set<UUID> connections = KnotConnectionManager.getManager(knot).getConnectedUuids();
 		KnotConnectionSyncS2CPacket packet = new KnotConnectionSyncS2CPacket(knot.getId(), connections);
 		
 		for (ServerPlayer player : PlayerLookup.tracking(knot)) {
@@ -62,17 +50,12 @@ public record KnotConnectionSyncS2CPacket(int knotEntityId, Set<UUID> connectedK
 	}
 	
 	/**
-	 * Handles the packet on the client side
+	 * Handles the packet on the client side (Fabric calls this on the client's main thread)
 	 */
 	public static void handleClient(KnotConnectionSyncS2CPacket packet, net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.Context context) {
-		context.client().execute(() -> {
-			Entity entity = context.client().level.getEntity(packet.knotEntityId());
-			
-			if (entity instanceof LeashFenceKnotEntity knot && knot instanceof KnotConnectionAccess access) {
-				KnotConnectionManager manager = access.leashedFences$getConnectionManager();
-				manager.setConnectedUuids(packet.connectedKnotUuids());
-			}
-		});
+		if (context.client().level.getEntity(packet.knotEntityId()) instanceof LeashFenceKnotEntity knot) {
+			KnotConnectionManager.getManager(knot).setConnectedUuids(packet.connectedKnotUuids());
+		}
 	}
 }
 

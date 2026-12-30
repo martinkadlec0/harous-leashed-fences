@@ -4,6 +4,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
@@ -11,6 +12,7 @@ import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
@@ -76,8 +78,8 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 
 				// When the holder of a loaded lead does not show up, tickLeash drops the lead without telling the
 				// knot (onLeashRemoved), which may have nothing left then.
-				if (this.leashData == null && !this.isRemoved() && KnotInteractionHelper.shouldRemoveKnot(self)) {
-					self.discard();
+				if (this.leashData == null) {
+					KnotInteractionHelper.removeIfUnused(self);
 				}
 			}
 
@@ -162,25 +164,19 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 	}
 
 	/**
-	 * Inject into "addAdditionalSaveData" (yarn: writeCustomData) to save leash data and custom connections when the knot is saved to NBT.
+	 * Inject into "addAdditionalSaveData" to save leash data and custom connections when the knot is saved to NBT.
 	 */
 	@Inject(method = "addAdditionalSaveData", at = @At("RETURN"))
 	private void onAddAdditionalSaveData(ValueOutput view, CallbackInfo ci) {
-		// Save the leash data using the default Leashable implementation
-		// (Only used for temporary player interactions)
+		// The lead from this knot to a player, the way Vanilla saves the lead of a mob
 		this.writeLeashData(view, this.leashData);
 		
-		// Save custom knot-to-knot connections using our codec
-		// WriteView/ReadView use codecs, but we also need raw NBT access
-		// Since WriteView is typically backed by NbtCompound in practice, we can access it
-		// through reflection or just use a put method with codec
-		
-		// For now, use the codec-based approach
+		// The connections to other knots
 		connectionManager.writeToView(view);
 	}
 
 	/**
-	 * Inject into "readAdditionalSaveData" (yarn: readCustomData) to load leash data and custom connections when the knot is loaded from NBT.
+	 * Inject into "readAdditionalSaveData" to load leash data and custom connections when the knot is loaded from NBT.
 	 */
 	@Inject(method = "readAdditionalSaveData", at = @At("RETURN"))
 	private void onReadAdditionalSaveData(ValueInput view, CallbackInfo ci) {
@@ -200,27 +196,46 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 	 * @Override
 	 */
 	public void onLeashRemoved() {
-		LeashFenceKnotEntity knot = (LeashFenceKnotEntity)(Object)this;
+		KnotInteractionHelper.removeIfUnused((LeashFenceKnotEntity)(Object)this);
+	}
 
-		if (KnotInteractionHelper.shouldRemoveKnot(knot)) {
-			knot.discard();
+	/**
+	 * Only a player can lead a knot. Without this, Vanilla code that hands the mobs a player leads over to
+	 * something else would take the knot along: a modifier click on a mob or a boat would tie the fence to it.
+	 *
+	 * @Override
+	 */
+	public boolean canHaveALeashAttachedTo(Entity entity) {
+		return entity instanceof Player && Leashable.super.canHaveALeashAttachedTo(entity);
+	}
+
+	/**
+	 * A knot that is destroyed (punched, fence broken, ...) while a player leads it drops that lead, the same as
+	 * a Vanilla boat does. The mobs tied to it and the knots connected to it notice by themselves.
+	 */
+	@Override
+	public void remove(Entity.RemovalReason reason) {
+		super.remove(reason);
+
+		if (this.level() instanceof ServerLevel serverWorld && reason.shouldDestroy() && this.isLeashed()) {
+			if (serverWorld.getGameRules().get(GameRules.ENTITY_DROPS)) {
+				this.dropLeash();
+			} else {
+				this.removeLeash();
+			}
 		}
 	}
 
 	/**
-	 * Inject into "notifyLeasheeRemoved" (yarn: onHeldLeashUpdate) to prevent knot removal when it's part of fence-to-fence connections.
+	 * Inject into "notifyLeasheeRemoved" to prevent knot removal when it's part of fence-to-fence connections.
 	 * This is called when an entity that this knot is holding gets unleashed.
 	 * 
 	 * @see LeashFenceKnotEntity#notifyLeasheeRemoved
 	 */
 	@Inject(method = "notifyLeasheeRemoved", at = @At("HEAD"), cancellable = true)
 	private void onNotifyLeasheeRemoved(Leashable heldLeashable, CallbackInfo ci) {
-		LeashFenceKnotEntity knot = (LeashFenceKnotEntity)(Object)this;
+		KnotInteractionHelper.removeIfUnused((LeashFenceKnotEntity)(Object)this);
 
-		if (KnotInteractionHelper.shouldRemoveKnot(knot)) {
-			knot.discard();
-		}
-			  
 		// Cancel vanilla behavior - we've handled it ourselves
 		ci.cancel();
 	}
@@ -265,13 +280,12 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 		// Collect ALL entities held by player
 		HeldEntities held = new HeldEntities(player);
 
-		// Check if there's a knot at this position
-		var heldByKnot = new HeldEntities(knot);
+		List<Leashable> mobsOnKnot = Leashable.leashableLeashedTo(knot);
 		var playerHoldsThisKnot = KnotInteractionHelper.isHoldingEntity(held, knot);
 
 		if (held.isEmpty()) {
-			if (heldByKnot.hasMobs && !player.isSecondaryUseActive()) {
-				cir.setReturnValue(KnotInteractionActions.passMobsFromKnotToPlayer(player, knot));
+			if (!mobsOnKnot.isEmpty() && !player.isSecondaryUseActive()) {
+				cir.setReturnValue(KnotInteractionActions.passMobsFromKnotToPlayer(player, knot, mobsOnKnot));
 				return;
 			} else if (KnotInteractionHelper.hasLeadItem(player)) {
 				cir.setReturnValue(KnotInteractionActions.connectKnotToPlayer(player, knot));
@@ -287,7 +301,7 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 			cir.setReturnValue(KnotInteractionActions.dropKnotToPlayerConnection(player, knot));
 			return;
 		} else {
-			var result = KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot, true);
+			var result = KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot);
 			cir.setReturnValue(result);
 			return;
 		}

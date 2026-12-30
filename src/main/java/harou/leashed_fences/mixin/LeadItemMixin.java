@@ -20,8 +20,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.List;
-
 /**
  * Modifies LeadItem to support creating knot-to-knot connections when clicking on fence blocks.
  * Most of the interaction logic is in LeashFenceKnotEntityMixin.
@@ -30,7 +28,7 @@ import java.util.List;
 public class LeadItemMixin {
 
 	/**
-	 * Injects into useOn (yarn: useOnBlock) to replace interactions.
+	 * Injects into useOn to replace interactions.
 	 * Handles clicking on fence blocks (NOT the knot entity itself) with a lead.
 	 * 
 	 * @see LeadItem#useOn
@@ -47,8 +45,8 @@ public class LeadItemMixin {
 			return;
 		}
 
+		// Not used by a player: left to Vanilla, which does nothing
 		if (player == null) {
-			cir.setReturnValue(InteractionResult.SUCCESS);
 			return;
 		}
 
@@ -58,50 +56,22 @@ public class LeadItemMixin {
 			return;
 		}
 		
-		// Collect ALL entities held by player
 		HeldEntities held = new HeldEntities(player);
+		LeashFenceKnotEntity knot = LeashFenceKnotEntity.getKnot(world, pos).orElse(null);
 
-		// Check if there's a knot at this position
-		List<LeashFenceKnotEntity> leashKnotEntities = world.getEntitiesOfClass(
-			LeashFenceKnotEntity.class,
-			new net.minecraft.world.phys.AABB(pos),
-			e -> e.getPos().equals(pos)
-		);
-		var knot = !leashKnotEntities.isEmpty() ? leashKnotEntities.getFirst() : null;
-		// var heldByKnot = knot != null ? new HeldEntities(knot) : null;
-		var playerHoldsThisKnot = knot != null ? KnotInteractionHelper.isHoldingEntity(held, knot) : false;
-
-		// Connecting a knot to the player plays the tie sound itself, so a new knot only gets its placement
-		// sound (the same sound) when leads are tied to it instead
-		if (held.isEmpty()) {
-			if (knot == null) {
-				knot = LeashFenceKnotEntity.getOrCreateKnot(world, pos);
-			}
-			cir.setReturnValue(KnotInteractionActions.connectKnotToPlayer(player, knot));
+		if (knot != null && KnotInteractionHelper.isHoldingEntity(held, knot)) {
+			cir.setReturnValue(KnotInteractionActions.dropKnotToPlayerConnection(player, knot));
 			return;
-		} else {
-			if (knot == null) {
-				knot = LeashFenceKnotEntity.getOrCreateKnot(world, pos);
-				InteractionResult result;
-				if (player.isShiftKeyDown()) {
-					result = KnotInteractionActions.connectKnotToPlayer(player, knot);
-				} else {
-					knot.playPlacementSound();
-					result = KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot, false);
-				}
-				cir.setReturnValue(result);
-				return;
-			} else if (playerHoldsThisKnot) {
-				cir.setReturnValue(KnotInteractionActions.dropKnotToPlayerConnection(player, knot));
-				return;
-			} else {
-				var result = player.isShiftKeyDown()
-					? KnotInteractionActions.connectKnotToPlayer(player, knot)
-					: KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot, true);
-				cir.setReturnValue(result);
-				return;
-			}
 		}
+
+		if (knot == null) {
+			knot = LeashFenceKnotEntity.createKnot(world, pos);
+		}
+
+		// With nothing to tie, or with the modifier key, the lead in the hand starts a new lead from the fence
+		cir.setReturnValue(held.isEmpty() || player.isShiftKeyDown()
+			? KnotInteractionActions.connectKnotToPlayer(player, knot)
+			: KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot));
 	}
 }
 
