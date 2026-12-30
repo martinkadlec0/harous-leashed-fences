@@ -63,7 +63,9 @@ public class KnotInteractionActions {
 
 	public static InteractionResult passKnotsFromKnotToPlayer(Player player, LeashFenceKnotEntity knot) {
 		if (!player.isShiftKeyDown()) {
-			KnotInteractionHelper.pickupCustomConnections(knot, player);
+			if (!KnotInteractionHelper.pickupCustomConnections(knot, player)) {
+				return InteractionResult.PASS;
+			}
 			knot.playSound(SoundEvents.LEAD_UNTIED);
 		} else {
 			KnotInteractionHelper.discardCustomConnections(knot, player);

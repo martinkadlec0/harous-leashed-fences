@@ -1,68 +1,81 @@
-- No lead item in hand
-    - No lead attached to player
+# Right-clicking a fence or a knot
+"Player leads something" means one or more mobs or knots are on a lead held by the player. A led knot is the loose end of a fence lead: tying it to a fence makes a fence-to-fence connection.
+
+- Empty hands (both)
+    - Player leads nothing
         - Fence has no knot
             - Interact with fence: Nothing happens
             - Modifier interact with fence: Nothing happens
         - Fence has knot attached to mobs
-            - If this happens, any connections to other knots are ignored and left as they are
+            - Any connections to other knots are ignored and left as they are, except for the modifier interact with knot
             - Interact with fence: Nothing happens
             - Modifier interact with fence: Nothing happens
             - Interact with knot: Player picks up all leads attached to mobs
-            - Modifier interact with knot: Nothing happens
-        - Fence has knot attached to another fence
+            - Modifier interact with knot: All connections to other knots are removed and their leads dropped on ground, the mobs stay (nothing happens if there are none). This is the way to drop fence connections without touching the mobs
+        - Fence has knot attached to another fence (and no mobs)
             - Interact with fence: Nothing happens
             - Modifier interact with fence: Nothing happens
-            - Interact with knot: Player picks up all leads attached to fences
+            - Interact with knot: Player picks up all leads attached to fences (the player now leads the knots at their other ends)
             - Modifier interact with knot: All connections to that knot are removed and the leads dropped on ground
-    - Player is already holding one or more leads
+    - Player leads something
         - Fence has no knot
             - Interact with fence: All leads are tied to the fence, creating new knot
             - Modifier interact with fence: All leads are tied to the fence, creating new knot
         - Fence has knot attached to player
-            - Connection to player is removed, lead is dropped, everything else is ignored
-        - Fence has knot attached to mobs
-            - If this happens, any connections to other knots are ignored and left as they are
-            - Interact with fence: All mobs player holds are moved to the existing knot
-            - Modifier interact with fence: All mobs player holds are moved to the existing knot
-            - Interact with knot: All mobs player holds are moved to the existing knot
-            - Modifier interact with knot: All mobs player holds are moved to the existing knot
-        - Fence has knot attached to another fence
-            - If this happens, any connections to other knots are ignored and left as they are
-            - Interact with fence: All mobs player holds are moved to the existing knot
-            - Modifier interact with fence: All mobs player holds are moved to the existing knot
-            - Interact with knot: All mobs player holds are moved to the existing knot
-            - Modifier interact with knot: All mobs player holds are moved to the existing knot
+            - Interact or modifier interact, with fence or knot: Connection to player is removed, lead is dropped, everything else is ignored
+        - Fence has knot attached to mobs or to another fence
+            - Any existing connections of that knot are left as they are
+            - Interact with fence: All leads are tied to the existing knot
+            - Modifier interact with fence: All leads are tied to the existing knot
+            - Interact with knot: All leads are tied to the existing knot
+            - Modifier interact with knot: All leads are tied to the existing knot
 - Lead in main hand or off-hand
-    - No lead attached to player
+    - The main hand is used first: a lead in the off-hand is only used when the main hand item does nothing with the fence
+    - Player leads nothing
         - Fence has no knot
             - Interact with fence: New knot is created and connected to player
             - Modifier interact with fence: New knot is created and connected to player
         - Fence has knot attached to mobs
-            - If this happens, any connections to other knots are ignored and left as they are
-            - Interact with fence: New connection with player
-            - Modifier interact with fence: New connection with player
-            - Interact with knot: Player picks up all leads attached to mobs
-            - Modifier interact with knot: New connection with player
-        - Fence has knot attached to another fence
+            - Any connections to other knots are ignored and left as they are
             - Interact with fence: New connection is created between the knot and player
-            - Modifier interact with fence: New connnection is created between the knot and player
-            - Interact with knot: New connnection is created between the knot and player
-            - Modifier interact with knot: New connnection is created between the knot and player
-    - Player is already holding one or more leads
+            - Modifier interact with fence: New connection is created between the knot and player
+            - Interact with knot: Player picks up all leads attached to mobs
+            - Modifier interact with knot: New connection is created between the knot and player
+        - Fence has knot attached to another fence (and no mobs)
+            - Interact with fence: New connection is created between the knot and player
+            - Modifier interact with fence: New connection is created between the knot and player
+            - Interact with knot: New connection is created between the knot and player
+            - Modifier interact with knot: New connection is created between the knot and player
+    - Player leads something
+        - The modifier interact with a fence starts another lead instead of tying the ones the player leads
         - Fence has no knot
             - Interact with fence: All leads are tied to the fence, creating new knot
-            - Modifier interact with fence: All leads are tied to the fence, creating new knot
+            - Modifier interact with fence: New knot is created and connected to player, the leads the player already has stay with the player
         - Fence has knot attached to player
-            - Connection to player is removed, lead is dropped, everything else is ignored
-        - Fence has knot attached to mobs
-            - If this happens, any connections to other knots are ignored and left as they are
-            - Interact with fence: All mobs player holds are moved to the existing knot
+            - Interact or modifier interact, with fence or knot: Connection to player is removed, lead is dropped, everything else is ignored
+        - Fence has knot attached to mobs or to another fence
+            - Any existing connections of that knot are left as they are
+            - Interact with fence: All leads are tied to the existing knot
             - Modifier interact with fence: New connection is created between the knot and player
-            - Interact with knot: All mobs player holds are moved to the existing knot
-            - Modifier interact with knot: All mobs player holds are moved to the existing knot
-        - Fence has knot attached to another fence
-            - If this happens, any connections to other knots are ignored and left as they are
-            - Interact with fence: All mobs player holds are moved to the existing knot
-            - Modifier interact with fence: New connection is created between the knot and player
-            - Interact with knot: All mobs player holds are moved to the existing knot
-            - Modifier interact with knot: All mobs player holds are moved to the existing knot
+            - Interact with knot: All leads are tied to the existing knot
+            - Modifier interact with knot: All leads are tied to the existing knot
+- Other item in main hand or off-hand (and no lead in the other hand)
+    - Same as empty hands, except for the modifier interact with a fence
+    - Modifier interact with fence: The mod does nothing, whatever the player leads. Sneaking with an item in either hand skips the fence's own interaction (same as Vanilla), and the item is used instead (e.g. a block is placed against the fence)
+    - A knot is an entity, so sneaking does not skip its interaction
+- Shears in the clicked hand
+    - Interact or modifier interact with knot: All leads on the knot are cut and dropped as items (mobs, fence connections and a lead to a player), the knot is removed, the shears take damage. This is checked before anything else
+    - Fence: Same as "Other item"
+
+# Limits
+- A new connection between a knot and the player needs the player within 10 blocks of the knot, and uses up one lead (from the main hand if it holds leads, otherwise from the off-hand; none in creative)
+- A mob or knot is only handed over (tied to a knot or picked up by the player) if it is within the lead's snap distance (12 blocks) of the new holder. What is too far stays where it is
+- A new fence-to-fence connection longer than the snap distance is removed right away and its lead dropped
+- Two fences can only be connected once. Tying a led knot to a fence it is already connected to drops that lead
+- One click on a knot never does both: if the player leads something, it is tied to the knot and nothing is picked up
+
+# Knot lifetime
+- A knot stays as long as it has a mob, a lead to a player or a connection to another knot. It is removed when the last of them is gone
+- Punching (left-click) the knot: the knot is removed, its mobs are released, and the leads of its mobs and of its fence connections drop
+- The fence is broken: the knot is removed at once (Vanilla: at the knot's next check, up to 5 seconds later)
+- Knots are saved with the world, together with their connections (Vanilla does not save knots)
