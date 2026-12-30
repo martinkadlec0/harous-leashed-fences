@@ -7,6 +7,7 @@ A Minecraft Fabric mod that allows you to leash two fences together!
 - **Fence-to-Fence Leashing**: Connect two fences together using leads
 - Works alongside vanilla leashing mechanics (you can still leash mobs to fences)
 - Maintains all vanilla lead behaviors (breaking when too far, visual rendering, etc.)
+- Works with mods that make leads unbreakable (such as Unbreakable Leads): fences can then be connected at any distance
 
 ## How to Use
 

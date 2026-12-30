@@ -1,13 +1,13 @@
 package harou.leashed_fences.util;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import harou.leashed_fences.network.KnotConnectionSyncS2CPacket;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.item.Items;
@@ -16,6 +16,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Manages bidirectional connections between LeashKnotEntities.
@@ -25,16 +26,31 @@ import net.minecraft.world.level.storage.ValueOutput;
  */
 public class KnotConnectionManager {
 	private static final String CONNECTIONS_NBT_KEY = "KnotConnections";
-	
+	private static final String POSITIONS_NBT_KEY = "KnotConnectionPositions";
+
 	/**
-	 * Stores UUID connections for each knot entity.
-	 * This is stored on each LeashKnotEntity via mixin.
+	 * How far away a connected knot can be when its position is not known: the vanilla lead length, which is
+	 * what limited a connection when those were saved.
 	 */
-	private final Set<UUID> connectedKnotUuids;
-	
-	public KnotConnectionManager() {
-		this.connectedKnotUuids = new HashSet<>();
+	private static final int UNKNOWN_POSITION_RANGE = 12;
+
+	private record ConnectionPosition(UUID uuid, BlockPos pos) {
+		static final Codec<List<ConnectionPosition>> LIST_CODEC = RecordCodecBuilder.<ConnectionPosition>create(instance -> instance.group(
+			UUIDUtil.CODEC.fieldOf("UUID").forGetter(ConnectionPosition::uuid),
+			BlockPos.CODEC.fieldOf("Pos").forGetter(ConnectionPosition::pos)
+		).apply(instance, ConnectionPosition::new)).listOf();
 	}
+
+	/**
+	 * The knots this one is connected to: their UUID, and the fence they are on.
+	 * This is stored on each LeashKnotEntity via mixin.
+	 *
+	 * A knot never moves, so the fence tells where to look for a knot that can't be found, however long the lead
+	 * is: it is only gone for good if that place is loaded. The fence is null when it is not known: on the
+	 * client, which only gets the UUIDs, and for connections saved before the mod stored it (filled in the first
+	 * time the other knot is seen).
+	 */
+	private final Map<UUID, @Nullable BlockPos> connections = new HashMap<>();
 
 	public void checkDistance(LeashFenceKnotEntity self) {
 		var knots = this.getConnectedKnots(self);
@@ -49,42 +65,53 @@ public class KnotConnectionManager {
 		}
 	}
 
+	/**
+	 * Removes the connections to knots that no longer exist, and drops their leads.
+	 *
+	 * Vanilla would also check snapping distance here, but since Knots can't move we can
+	 * optimize and just check only when new connection is created.
+	 * {@link KnotInteractionActions#passLeadsFromPlayerToKnot}
+	 */
 	public static <E extends LeashFenceKnotEntity & Leashable> void tickLeash(ServerLevel serverLevel, E knot) {
 		KnotConnectionManager manager = getManager(knot);
-		var removedIds = manager.getRemovedIds(knot);
 
-		// A knot that can't be found is only gone for good if it would be found when it existed. Entities are
-		// loaded separately from their chunk and a little later, so right after a chunk loads this knot can
-		// already tick while the knot at the other end of a lead is not there yet.
-		if (removedIds.isEmpty() || !areEntitiesLoadedInLeadRange(serverLevel, knot)) {
-			return;
+		for (UUID uuid : List.copyOf(manager.connections.keySet())) {
+			if (serverLevel.getEntity(uuid) instanceof LeashFenceKnotEntity connectedKnot) {
+				manager.connections.put(uuid, connectedKnot.getPos());
+
+				// Left over from a connection the other knot has already removed (and dropped the lead of)
+				if (!getManager(connectedKnot).connections.containsKey(knot.getUUID())) {
+					removeConnection(knot, uuid, false);
+				}
+			} else if (manager.isGone(serverLevel, knot, uuid)) {
+				removeConnection(knot, uuid, serverLevel.getGameRules().get(GameRules.ENTITY_DROPS));
+			}
 		}
-
-		for (var id : removedIds) {
-			var dropLead = serverLevel.getGameRules().get(GameRules.ENTITY_DROPS);
-			removeConnection(knot, id, dropLead);
-		}
-
-		// Vanilla would also check snapping distance here, but since Knots can't move we can
-		// optimize and just check only when new connection is created.
-		// {@link KnotInteractionActions.passLeadsFromPlayerToKnot}
 	}
-	
+
 	/**
-	 * Check if the entities are loaded everywhere a knot connected to this one can be.
-	 * A lead is never longer than its snap distance, so that is as far as the other knot can be.
+	 * Check if a connected knot that can't be found is gone for good, and not just not loaded.
+	 *
+	 * A knot is found as soon as its chunk ticks and the entities of that chunk are loaded. Entities are loaded
+	 * separately from their chunk and a little later, so even a knot right next to this one can be missing for
+	 * a few ticks after its chunk has loaded. A knot at the end of a long lead (a mod can remove the length
+	 * limit) can be in a chunk that is not loaded at all.
 	 */
-	private static <E extends LeashFenceKnotEntity & Leashable> boolean areEntitiesLoadedInLeadRange(ServerLevel serverLevel, E knot) {
-		int range = Mth.ceil(knot.leashSnapDistance());
-		BlockPos pos = knot.getPos();
-		int minChunkX = SectionPos.blockToSectionCoord(pos.getX() - range);
-		int maxChunkX = SectionPos.blockToSectionCoord(pos.getX() + range);
-		int minChunkZ = SectionPos.blockToSectionCoord(pos.getZ() - range);
-		int maxChunkZ = SectionPos.blockToSectionCoord(pos.getZ() + range);
+	private boolean isGone(ServerLevel serverLevel, LeashFenceKnotEntity self, UUID uuid) {
+		BlockPos pos = connections.get(uuid);
+		if (pos != null) {
+			return serverLevel.isPositionTickingWithEntitiesLoaded(ChunkPos.pack(pos));
+		}
+
+		BlockPos center = self.getPos();
+		int minChunkX = SectionPos.blockToSectionCoord(center.getX() - UNKNOWN_POSITION_RANGE);
+		int maxChunkX = SectionPos.blockToSectionCoord(center.getX() + UNKNOWN_POSITION_RANGE);
+		int minChunkZ = SectionPos.blockToSectionCoord(center.getZ() - UNKNOWN_POSITION_RANGE);
+		int maxChunkZ = SectionPos.blockToSectionCoord(center.getZ() + UNKNOWN_POSITION_RANGE);
 
 		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
 			for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-				if (!serverLevel.areEntitiesLoaded(ChunkPos.pack(chunkX, chunkZ))) {
+				if (!serverLevel.isPositionTickingWithEntitiesLoaded(ChunkPos.pack(chunkX, chunkZ))) {
 					return false;
 				}
 			}
@@ -106,8 +133,10 @@ public class KnotConnectionManager {
 		KnotConnectionManager managerA = getManager(knotA);
 		KnotConnectionManager managerB = getManager(knotB);
 		
-		boolean addedA = managerA.connectedKnotUuids.add(knotB.getUUID());
-		boolean addedB = managerB.connectedKnotUuids.add(knotA.getUUID());
+		boolean addedA = !managerA.connections.containsKey(knotB.getUUID());
+		boolean addedB = !managerB.connections.containsKey(knotA.getUUID());
+		managerA.connections.put(knotB.getUUID(), knotB.getPos());
+		managerB.connections.put(knotA.getUUID(), knotA.getPos());
 
 		if (addedA) {
 			if (!knotA.isRemoved() && knotA.level() instanceof ServerLevel) KnotConnectionSyncS2CPacket.sendToTracking(knotA);
@@ -133,8 +162,8 @@ public class KnotConnectionManager {
 		KnotConnectionManager managerA = getManager(knotA);
 		KnotConnectionManager managerB = getManager(knotB);
 		
-		boolean removedA = managerA.connectedKnotUuids.remove(knotB.getUUID());
-		boolean removedB = managerB.connectedKnotUuids.remove(knotA.getUUID());
+		boolean removedA = managerA.removeEntry(knotB.getUUID());
+		boolean removedB = managerB.removeEntry(knotA.getUUID());
 
 		if (removedA) {
 			if (knotA instanceof Leashable leashableA) leashableA.onLeashRemoved();
@@ -156,14 +185,15 @@ public class KnotConnectionManager {
 	}
 
 	/**
-	 * Removes a connection whose other knot is no longer in the world (punched, fence broken, ...), so only
-	 * this end is left to clean up. Called from the knot's tick, see {@link #tickLeash}.
+	 * Removes this knot's side of a connection, when the other knot is not there to remove its own: it no
+	 * longer exists (punched, fence broken, ...), or it has removed its side before. Called from the knot's
+	 * tick, see {@link #tickLeash}.
 	 * @return true if connection was removed (false if it didn't exist)
 	 */
 	public static boolean removeConnection(LeashFenceKnotEntity knot, UUID connectedKnotId, boolean dropLead) {
 		KnotConnectionManager managerA = getManager(knot);
 		
-		boolean removed = managerA.connectedKnotUuids.remove(connectedKnotId);
+		boolean removed = managerA.removeEntry(connectedKnotId);
 
 		if (removed) {
 			// Removes the knot if this was the last thing it had
@@ -178,40 +208,29 @@ public class KnotConnectionManager {
 		return removed;
 	}
 
+	/** The fence can be null, so the value Map.remove returns does not tell if there was an entry. */
+	private boolean removeEntry(UUID uuid) {
+		boolean had = connections.containsKey(uuid);
+		connections.remove(uuid);
+		return had;
+	}
+
 	/**
-	 * Removes all connections (called when knot is removed)
+	 * Removes all connections to knots that are loaded. A connection to a knot that is not loaded stays as it
+	 * is: there is no other side to remove it from.
+	 * @return true if at least one connection was removed
 	 */
 	public boolean clearAllConnections(LeashFenceKnotEntity self, boolean dropLead) {
 		var connectedKnots = getConnectedKnots(self);
-		var hasConnections = hasConnections();
 
 		// Remove this knot from all connected knots' lists
 		for (var connectedKnot : connectedKnots) {
 			removeConnection(self, connectedKnot, dropLead);
 		}
 		
-		return hasConnections;
+		return !connectedKnots.isEmpty();
 	}
 
-	/**
-	 * Resolves UUIDs to actual entity instances in the world.
-	 */
-	public List<UUID> getRemovedIds(LeashFenceKnotEntity self) {
-		List<UUID> removedIds = new ArrayList<>();
-		if (!(self.level() instanceof ServerLevel serverWorld)) return removedIds;
-		Iterator<UUID> iterator = connectedKnotUuids.iterator();
-		
-		while (iterator.hasNext()) {
-			UUID uuid = iterator.next();
-			Entity entity = serverWorld.getEntity(uuid);
-			if (!(entity instanceof LeashFenceKnotEntity)) {
-				removedIds.add(uuid);
-			}
-		}
-
-		return removedIds;
-	}
-	
 	/**
 	 * Resolves UUIDs to actual entity instances in the world, on either side.
 	 * Knots that are not loaded (or, on the client, not tracked) are left out.
@@ -221,7 +240,7 @@ public class KnotConnectionManager {
 		List<LeashFenceKnotEntity> connectedKnots = new ArrayList<>();
 		Level world = self.level();
 
-		for (UUID uuid : connectedKnotUuids) {
+		for (UUID uuid : connections.keySet()) {
 			if (world.getEntity(uuid) instanceof LeashFenceKnotEntity knot) {
 				connectedKnots.add(knot);
 			}
@@ -234,46 +253,60 @@ public class KnotConnectionManager {
 	 * Gets all connected knot UUIDs (raw data for networking)
 	 */
 	public Set<UUID> getConnectedUuids() {
-		return new HashSet<>(connectedKnotUuids);
+		return new HashSet<>(connections.keySet());
 	}
 	
 	/**
-	 * Sets connected UUIDs (used when receiving from network or NBT)
+	 * Sets connected UUIDs (used when receiving from network)
 	 */
 	public void setConnectedUuids(Set<UUID> uuids) {
-		this.connectedKnotUuids.clear();
-		this.connectedKnotUuids.addAll(uuids);
+		this.connections.clear();
+		for (UUID uuid : uuids) {
+			this.connections.put(uuid, null);
+		}
 	}
 	
 	/**
 	 * Checks if this knot has any connections
 	 */
 	public boolean hasConnections() {
-		return !connectedKnotUuids.isEmpty();
+		return !connections.isEmpty();
 	}
 	
 	/**
 	 * Gets the number of connections
 	 */
 	public int getConnectionCount() {
-		return connectedKnotUuids.size();
+		return connections.size();
 	}
 	
 	/**
-	 * Writes connections to WriteView using codec
+	 * Writes connections to WriteView using codec.
+	 * The UUIDs stay in the list older versions of the mod read, the fences go next to it.
 	 */
 	public void writeToView(ValueOutput view) {
-		if (!connectedKnotUuids.isEmpty()) {
-			view.store(CONNECTIONS_NBT_KEY, UUIDUtil.CODEC_SET, connectedKnotUuids);
+		if (connections.isEmpty()) {
+			return;
 		}
+
+		view.store(CONNECTIONS_NBT_KEY, UUIDUtil.CODEC_SET, connections.keySet());
+
+		List<ConnectionPosition> positions = new ArrayList<>();
+		connections.forEach((uuid, pos) -> {
+			if (pos != null) positions.add(new ConnectionPosition(uuid, pos));
+		});
+		view.store(POSITIONS_NBT_KEY, ConnectionPosition.LIST_CODEC, positions);
 	}
 	
 	/**
 	 * Reads connections from ReadView using codec
 	 */
 	public void readFromView(ValueInput view) {
-		connectedKnotUuids.clear();
-		view.read(CONNECTIONS_NBT_KEY, UUIDUtil.CODEC_SET).ifPresent(connectedKnotUuids::addAll);
+		connections.clear();
+		view.read(CONNECTIONS_NBT_KEY, UUIDUtil.CODEC_SET).ifPresent(uuids -> uuids.forEach(uuid -> connections.put(uuid, null)));
+		view.read(POSITIONS_NBT_KEY, ConnectionPosition.LIST_CODEC).ifPresent(positions -> positions.forEach(position -> {
+			if (connections.containsKey(position.uuid())) connections.put(position.uuid(), position.pos());
+		}));
 	}
 	
 	/**
@@ -286,4 +319,3 @@ public class KnotConnectionManager {
 		throw new IllegalStateException("LeashKnotEntity does not implement KnotConnectionAccess!");
 	}
 }
-
