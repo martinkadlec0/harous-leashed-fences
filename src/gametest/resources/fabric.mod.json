@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "harous-leashed-fences-test",
+	"version": "1.0.0",
+	"name": "Harou's Leashed Fences Tests",
+	"environment": "*",
+	"mixins": [
+		"harous-leashed-fences-test.mixins.json"
+	],
+	"entrypoints": {
+		"fabric-gametest": [
+			"harou.leashed_fences.test.InteractionTests"
+		]
+	}
+}

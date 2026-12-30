@@ -1,5 +1,6 @@
 package harou.leashed_fences.mixin;
 
+import harou.leashed_fences.util.ClickPrediction;
 import harou.leashed_fences.util.KnotInteractionActions;
 import harou.leashed_fences.util.KnotInteractionHelper;
 import harou.leashed_fences.util.KnotInteractionHelper.HeldEntities;
@@ -41,17 +42,13 @@ public abstract class FenceBlockMixin extends CrossCollisionBlock {
 	 */
 	@Inject(method = "useWithoutItem", at = @At("HEAD"), cancellable = true)
 	private void onUseWithoutItem(BlockState state, Level world, BlockPos pos, Player player, BlockHitResult hit, CallbackInfoReturnable<InteractionResult> cir) {
-		// Collect ALL entities held by player first
-		HeldEntities held = new HeldEntities(player);
-
 		if (world.isClientSide()) {
-			// The client's result decides what is sent to the server: SUCCESS ends the click here, PASS goes on
-			// to the held item and then to the off-hand. So only claim the click when the server will act on it
-			// (the player leads something), otherwise a lead in the off-hand would never be used. Claiming it
-			// then also matters: a second click from the off-hand lead would start a new lead right after tying.
-			cir.setReturnValue(held.isEmpty() ? InteractionResult.PASS : InteractionResult.SUCCESS);
+			cir.setReturnValue(ClickPrediction.fenceWithoutItem(player));
 			return;
 		}
+
+		// Collect ALL entities held by player first
+		HeldEntities held = new HeldEntities(player);
 		
 		// Check if there's a knot at this position
 		List<LeashFenceKnotEntity> leashKnotEntities = world.getEntitiesOfClass(

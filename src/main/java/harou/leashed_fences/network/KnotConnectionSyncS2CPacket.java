@@ -40,13 +40,6 @@ public record KnotConnectionSyncS2CPacket(int knotEntityId, Set<UUID> connectedK
 	}
 	
 	/**
-	 * Sends this packet to a specific player
-	 */
-	public void sendTo(ServerPlayer player) {
-		ServerPlayNetworking.send(player, this);
-	}
-	
-	/**
 	 * Sends connection data for a knot to all players tracking it
 	 */
 	public static void sendToTracking(LeashFenceKnotEntity knot) {

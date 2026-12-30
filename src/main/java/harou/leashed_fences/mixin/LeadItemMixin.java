@@ -1,5 +1,6 @@
 package harou.leashed_fences.mixin;
 
+import harou.leashed_fences.util.ClickPrediction;
 import harou.leashed_fences.util.KnotInteractionActions;
 import harou.leashed_fences.util.KnotInteractionHelper;
 import harou.leashed_fences.util.KnotInteractionHelper.HeldEntities;
@@ -46,9 +47,14 @@ public class LeadItemMixin {
 			return;
 		}
 
-		// Only server side
-		if (world.isClientSide() || player == null) {
+		if (player == null) {
 			cir.setReturnValue(InteractionResult.SUCCESS);
+			return;
+		}
+
+		// Only server side
+		if (world.isClientSide()) {
+			cir.setReturnValue(ClickPrediction.leadOnFence(player, world, pos));
 			return;
 		}
 		
@@ -65,23 +71,24 @@ public class LeadItemMixin {
 		// var heldByKnot = knot != null ? new HeldEntities(knot) : null;
 		var playerHoldsThisKnot = knot != null ? KnotInteractionHelper.isHoldingEntity(held, knot) : false;
 
+		// Connecting a knot to the player plays the tie sound itself, so a new knot only gets its placement
+		// sound (the same sound) when leads are tied to it instead
 		if (held.isEmpty()) {
 			if (knot == null) {
 				knot = LeashFenceKnotEntity.getOrCreateKnot(world, pos);
-				knot.playPlacementSound();
-				cir.setReturnValue(KnotInteractionActions.connectKnotToPlayer(player, knot));
-				return;
-			} else { 
-				cir.setReturnValue(KnotInteractionActions.connectKnotToPlayer(player, knot));
-				return;
 			}
+			cir.setReturnValue(KnotInteractionActions.connectKnotToPlayer(player, knot));
+			return;
 		} else {
 			if (knot == null) {
 				knot = LeashFenceKnotEntity.getOrCreateKnot(world, pos);
-				knot.playPlacementSound();
-				var result = player.isShiftKeyDown()
-					? KnotInteractionActions.connectKnotToPlayer(player, knot)
-					: KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot, false);
+				InteractionResult result;
+				if (player.isShiftKeyDown()) {
+					result = KnotInteractionActions.connectKnotToPlayer(player, knot);
+				} else {
+					knot.playPlacementSound();
+					result = KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot, false);
+				}
 				cir.setReturnValue(result);
 				return;
 			} else if (playerHoldsThisKnot) {

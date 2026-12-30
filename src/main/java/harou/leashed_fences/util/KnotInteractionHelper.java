@@ -2,7 +2,6 @@ package harou.leashed_fences.util;
 
 import harou.leashed_fences.api.KnotConnectionAccess;
 import java.util.List;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
@@ -49,13 +48,6 @@ public class KnotInteractionHelper {
 	}
 	
 	/**
-	 * Check if player has a lead item in the specified hand.
-	 */
-	public static boolean hasLeadItem(Player player, InteractionHand hand) {
-		return player.getItemInHand(hand).getItem() instanceof LeadItem;
-	}
-	
-	/**
 	 * Consume one lead from player's hand (tries main hand first, then offhand).
 	 * Only consumes if player is not in creative mode.
 	 */
@@ -72,15 +64,14 @@ public class KnotInteractionHelper {
 	}
 	
 	/**
-	 * Consume one lead from player's specific hand.
-	 * Only consumes if player is not in creative mode.
+	 * Check if a player holds the lead of this knot.
+	 * A knot has one lead of its own, so a player can't take it while another player holds it. Vanilla refuses
+	 * the same for a mob another player leads (Entity.interact).
 	 */
-	public static void consumeLead(Player player, InteractionHand hand) {
-		if (!player.getAbilities().instabuild) {
-			player.getItemInHand(hand).shrink(1);
-		}
+	public static boolean isLedByPlayer(LeashFenceKnotEntity knot) {
+		return ((Leashable) knot).getLeashHolder() instanceof Player;
 	}
-	
+
 	/**
 	 * Check if a knot should be removed (has no connections of any type).
 	 */
@@ -112,17 +103,20 @@ public class KnotInteractionHelper {
 		LeashFenceKnotEntity targetKnot, 
 		Player player
 	) {
+		boolean createdConnection = false;
+
 		for (LeashFenceKnotEntity heldKnot : held.knots) {
 			if (KnotConnectionManager.createConnection(heldKnot, targetKnot)) {
 				// TRANSITION: Remove vanilla Leashable connection (without dropping lead - we're consuming it)
 				((Leashable) heldKnot).removeLeash();
+				createdConnection = true;
 			} else {
 				// Connection already exists - drop the held knot
 				((Leashable) heldKnot).dropLeash(); // Drop the lead this time
 			}
 		}
 		
-		return false;
+		return createdConnection;
 	}
 
 	/**
@@ -180,7 +174,8 @@ public class KnotInteractionHelper {
 	/**
 	 * Pick up custom connections and transition them to vanilla system (player holds the leads).
 	 * A connection whose other knot is too far from the player for a lead stays as it is, the same way vanilla
-	 * leaves a mob on the knot when it is too far to be handed over.
+	 * leaves a mob on the knot when it is too far to be handed over. So does one whose other knot a player
+	 * already leads.
 	 * @return true if at least one connection was picked up
 	 */
 	public static boolean pickupCustomConnections(LeashFenceKnotEntity knot, Entity player) {
@@ -195,7 +190,7 @@ public class KnotInteractionHelper {
 
 		for (LeashFenceKnotEntity connectedKnot : connectedKnots) {
 			Leashable leashable = (Leashable) connectedKnot;
-			if (!leashable.canHaveALeashAttachedTo(player)) {
+			if (isLedByPlayer(connectedKnot) || !leashable.canHaveALeashAttachedTo(player)) {
 				continue;
 			}
 

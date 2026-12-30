@@ -3,9 +3,6 @@ package harou.leashed_fences.util;
 import harou.leashed_fences.network.KnotConnectionSyncS2CPacket;
 import java.util.*;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.IntArrayTag;
-import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
@@ -15,7 +12,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
-import net.minecraft.world.phys.AABB;
 
 /**
  * Manages bidirectional connections between LeashKnotEntities.
@@ -126,23 +122,18 @@ public class KnotConnectionManager {
 	}
 
 	/**
-	 * Hacky way to remove connections where second knot is no longer in the world.
-	 * "Better" way might be to have state as entities rather than IDs, but too lazy to do that change now.
+	 * Removes a connection whose other knot is no longer in the world (punched, fence broken, ...), so only
+	 * this end is left to clean up. Called from the knot's tick, see {@link #tickLeash}.
 	 * @return true if connection was removed (false if it didn't exist)
 	 */
 	public static boolean removeConnection(LeashFenceKnotEntity knot, UUID connectedKnotId, boolean dropLead) {
-		if (knot.getUUID() == connectedKnotId) {
-			return false;
-		}
-		
 		KnotConnectionManager managerA = getManager(knot);
 		
 		boolean removed = managerA.connectedKnotUuids.remove(connectedKnotId);
 
 		if (removed) {
+			// Removes the knot if this was the last thing it had
 			if (knot instanceof Leashable leashable) leashable.onLeashRemoved();
-			// TODO: we can't pass knotB
-			knot.notifyLeasheeRemoved((Leashable) knot);
 			if (!knot.isRemoved() && knot.level() instanceof ServerLevel) KnotConnectionSyncS2CPacket.sendToTracking(knot);
 		}
 
@@ -188,41 +179,20 @@ public class KnotConnectionManager {
 	}
 	
 	/**
-	 * Resolves UUIDs to actual entity instances in the world.
+	 * Resolves UUIDs to actual entity instances in the world, on either side.
+	 * Knots that are not loaded (or, on the client, not tracked) are left out.
+	 * The client calls this for every connected knot on every frame, so it has to stay a plain lookup.
 	 */
 	public List<LeashFenceKnotEntity> getConnectedKnots(LeashFenceKnotEntity self) {
 		List<LeashFenceKnotEntity> connectedKnots = new ArrayList<>();
-		Iterator<UUID> iterator = connectedKnotUuids.iterator();
 		Level world = self.level();
-		
-		while (iterator.hasNext()) {
-			UUID uuid = iterator.next();
-			
-			if (world instanceof ServerLevel serverWorld) {
-				// Server side: validate and clean up invalid connections
-				Entity entity = serverWorld.getEntity(uuid);
-				
-				if (entity instanceof LeashFenceKnotEntity knot) {
-					connectedKnots.add(knot);
-				}
-			} else {
-				// Client side: just resolve without validation
-				// Iterate through loaded entities to find by UUID
-				for (Entity entity : world.getEntitiesOfClass(
-						LeashFenceKnotEntity.class,
-						new AABB(
-							self.getX() - 50, self.getY() - 50, self.getZ() - 50,
-							self.getX() + 50, self.getY() + 50, self.getZ() + 50
-						),
-						e -> e.getUUID().equals(uuid))) {
-					if (entity instanceof LeashFenceKnotEntity knot) {
-						connectedKnots.add(knot);
-						break;
-					}
-				}
+
+		for (UUID uuid : connectedKnotUuids) {
+			if (world.getEntity(uuid) instanceof LeashFenceKnotEntity knot) {
+				connectedKnots.add(knot);
 			}
 		}
-		
+
 		return connectedKnots;
 	}
 	
@@ -270,38 +240,6 @@ public class KnotConnectionManager {
 	public void readFromView(ValueInput view) {
 		connectedKnotUuids.clear();
 		view.read(CONNECTIONS_NBT_KEY, UUIDUtil.CODEC_SET).ifPresent(connectedKnotUuids::addAll);
-	}
-	
-	/**
-	 * Writes connections to NBT (for backward compatibility or direct NBT access)
-	 */
-	public void writeToNbt(CompoundTag nbt) {
-		if (!connectedKnotUuids.isEmpty()) {
-			ListTag list = new ListTag();
-			for (UUID uuid : connectedKnotUuids) {
-				int[] intArray = UUIDUtil.uuidToIntArray(uuid);
-				list.add(new IntArrayTag(intArray));
-			}
-			nbt.put(CONNECTIONS_NBT_KEY, list);
-		}
-	}
-	
-	/**
-	 * Reads connections from NBT (for backward compatibility or direct NBT access)
-	 */
-	public void readFromNbt(CompoundTag nbt) {
-		connectedKnotUuids.clear();
-		Optional<ListTag> optList = nbt.getList(CONNECTIONS_NBT_KEY);
-		if (optList.isPresent()) {
-			ListTag list = optList.get();
-			for (int i = 0; i < list.size(); i++) {
-				Optional<int[]> optArray = list.getIntArray(i);
-				if (optArray.isPresent()) {
-					UUID uuid = UUIDUtil.uuidFromIntArray(optArray.get());
-					connectedKnotUuids.add(uuid);
-				}
-			}
-		}
 	}
 	
 	/**
