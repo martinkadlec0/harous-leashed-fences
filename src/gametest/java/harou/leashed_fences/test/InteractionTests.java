@@ -244,9 +244,16 @@ public class InteractionTests {
 	/**
 	 * A knot at the other end of a fence connection disappears without saying so (punched, fence broken): the knot
 	 * that is left notices on its next tick, drops the lead, and goes too unless it still has something else.
+	 *
+	 * It only does so once the entities around it are loaded (a knot that is not loaded yet is not gone), and
+	 * next to a freshly placed test that takes a few ticks. So this test waits first.
 	 */
-	@GameTest
+	@GameTest(maxTicks = 200)
 	public void connectionToRemovedKnot(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> checkConnectionToRemovedKnot(helper));
+	}
+
+	private static void checkConnectionToRemovedKnot(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		AABB area = helper.getBounds().inflate(4);
 		List<String> failures = new ArrayList<>();

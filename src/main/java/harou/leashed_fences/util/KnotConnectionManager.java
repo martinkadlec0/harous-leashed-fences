@@ -2,12 +2,16 @@ package harou.leashed_fences.util;
 
 import harou.leashed_fences.network.KnotConnectionSyncS2CPacket;
 import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.ValueInput;
@@ -49,6 +53,13 @@ public class KnotConnectionManager {
 		KnotConnectionManager manager = getManager(knot);
 		var removedIds = manager.getRemovedIds(knot);
 
+		// A knot that can't be found is only gone for good if it would be found when it existed. Entities are
+		// loaded separately from their chunk and a little later, so right after a chunk loads this knot can
+		// already tick while the knot at the other end of a lead is not there yet.
+		if (removedIds.isEmpty() || !areEntitiesLoadedInLeadRange(serverLevel, knot)) {
+			return;
+		}
+
 		for (var id : removedIds) {
 			var dropLead = serverLevel.getGameRules().get(GameRules.ENTITY_DROPS);
 			removeConnection(knot, id, dropLead);
@@ -59,6 +70,29 @@ public class KnotConnectionManager {
 		// {@link KnotInteractionActions.passLeadsFromPlayerToKnot}
 	}
 	
+	/**
+	 * Check if the entities are loaded everywhere a knot connected to this one can be.
+	 * A lead is never longer than its snap distance, so that is as far as the other knot can be.
+	 */
+	private static <E extends LeashFenceKnotEntity & Leashable> boolean areEntitiesLoadedInLeadRange(ServerLevel serverLevel, E knot) {
+		int range = Mth.ceil(knot.leashSnapDistance());
+		BlockPos pos = knot.getPos();
+		int minChunkX = SectionPos.blockToSectionCoord(pos.getX() - range);
+		int maxChunkX = SectionPos.blockToSectionCoord(pos.getX() + range);
+		int minChunkZ = SectionPos.blockToSectionCoord(pos.getZ() - range);
+		int maxChunkZ = SectionPos.blockToSectionCoord(pos.getZ() + range);
+
+		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+			for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+				if (!serverLevel.areEntitiesLoaded(ChunkPos.pack(chunkX, chunkZ))) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
 	/**
 	 * Adds a bidirectional connection between two knots.
 	 * Updates both knots' connection lists.
