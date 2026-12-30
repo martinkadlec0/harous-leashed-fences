@@ -82,6 +82,7 @@
 - Punching (left-click) the knot: the knot is removed, its mobs are released, and the leads of its mobs and of its fence connections drop
 - The fence is broken: the knot is removed at once (Vanilla: at the knot's next check, up to 5 seconds later)
 - Knots are saved with the world, together with their connections (Vanilla does not save knots)
+- A lead from a knot to a player is saved too. After loading it is back once the player is there. If the player does not show up within 5 seconds of the knot loading, the lead drops at the knot (Vanilla does the same for a mob a player leads)
 - A knot with a lead to a player or to another knot is drawn, with those leads, at any distance at which the client knows about it (Vanilla stops drawing a knot at 32 blocks)
 - A connection is only removed (and its lead dropped) when the knot at its other end is gone: the place where that knot should be is loaded, and the knot is not there. While that place is not loaded, the connection waits. So a connection survives its two fences loading at different times, and one end of a long connection being too far to be loaded
 - Picking up or dropping the fence connections of a knot only affects the connections whose other knot is loaded

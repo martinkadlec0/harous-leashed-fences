@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -164,6 +165,47 @@ public class ConnectionTests {
 		}));
 	}
 
+	/**
+	 * A knot that something leads is saved with that lead. After loading, the lead is back as soon as the holder
+	 * is found (Vanilla does the same for a mob).
+	 */
+	@GameTest(maxTicks = 200)
+	public void ledKnotIsLedAgainAfterLoad(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			LeashFenceKnotEntity knot = scene.createKnot(TARGET_FENCE);
+			Entity holder = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(3.5, 1, 3.5));
+			((Leashable) knot).setLeashedTo(holder, true);
+
+			scene.saveAndLoad(knot);
+			knot.tick();
+
+			scene.check(!knot.isRemoved(), "the knot is still there");
+			scene.check(((Leashable) knot).getLeashHolder() == holder, "the knot is led by its holder again");
+			scene.check(scene.droppedLeads() == 0, "no lead is dropped");
+		}));
+	}
+
+	/** The holder does not show up after loading: the lead drops (Vanilla waits 5 seconds), and the knot goes with it. */
+	@GameTest(maxTicks = 200)
+	public void ledKnotDropsLeadWhenHolderIsGoneAfterLoad(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			LeashFenceKnotEntity knot = scene.createKnot(TARGET_FENCE);
+			Entity holder = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(3.5, 1, 3.5));
+			((Leashable) knot).setLeashedTo(holder, true);
+
+			scene.saveAndLoad(knot);
+			holder.discard();
+			knot.tick();
+			scene.check(!knot.isRemoved() && scene.droppedLeads() == 0, "the knot waits for its holder at first");
+
+			knot.tickCount = 101;
+			knot.tick();
+
+			scene.check(knot.isRemoved(), "the knot is removed");
+			scene.check(scene.droppedLeads() == 1, "one lead is dropped");
+		}));
+	}
+
 	/** What a knot saves for one connection. Without the fence: what older versions of the mod saved. */
 	private static CompoundTag saved(UUID uuid, @Nullable BlockPos pos) {
 		CompoundTag tag = new CompoundTag();
@@ -244,6 +286,13 @@ public class ConnectionTests {
 		/** Gives the knot the connections of a save. */
 		void load(LeashFenceKnotEntity knot, CompoundTag saved) {
 			KnotConnectionManager.getManager(knot).readFromView(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), saved));
+		}
+
+		/** Puts the knot in the state it has after the world was saved and loaded again. */
+		void saveAndLoad(LeashFenceKnotEntity knot) {
+			TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+			knot.saveWithoutId(output);
+			knot.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), output.buildResult()));
 		}
 
 		boolean connected(LeashFenceKnotEntity a, LeashFenceKnotEntity b) {
