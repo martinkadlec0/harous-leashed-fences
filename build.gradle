@@ -1,7 +1,7 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'maven-publish'
-	id 'com.modrinth.minotaur' version '2.10.0'
+	id 'me.modmuss50.mod-publish-plugin' version '2.2.1'
 }
 
 version = project.mod_version
@@ -137,20 +137,34 @@ publishing {
 	}
 }
 
-// Publishes the jar to Modrinth: ./gradlew modrinth
-// Token is read from "modrinth_token" in ~/.gradle/gradle.properties (needs CREATE_VERSION scope).
-// Optional: -Pchangelog="..." to override the changelog, -Pmodrinth_debug to print the upload data without uploading.
-modrinth {
-	token = providers.gradleProperty("modrinth_token")
-	projectId = "harous-leashed-fences"
-	versionName = "Harou's Leashed Fences ${project.version}".toString()
-	versionType = "release"
-	uploadFile = jar
-	gameVersions = [project.minecraft_version]
-	loaders = ["fabric"]
+// Publishes the jar to CurseForge: ./gradlew publishMods
+// Token is read from "curseforge_token" in ~/.gradle/gradle.properties.
+// Project id and Minecraft versions are set in gradle.properties.
+// Optional: -Pchangelog="..." to override the changelog, -Ppublish_dry_run to go through the steps without uploading.
+publishMods {
+	file = jar.archiveFile
+	displayName = "Harou's Leashed Fences ${project.version}".toString()
+	type = STABLE
+	modLoaders.add("fabric")
 	changelog = providers.gradleProperty("changelog").orElse("- Updated to ${project.minecraft_version}".toString())
-	debugMode = providers.gradleProperty("modrinth_debug").isPresent()
-	dependencies {
-		required.project "fabric-api"
+	dryRun = providers.gradleProperty("publish_dry_run").isPresent()
+
+	curseforge {
+		accessToken = providers.gradleProperty("curseforge_token")
+		projectId = project.curseforge_project_id
+		minecraftVersionList(project.publish_minecraft_versions)
+		client = true
+		server = true
+		requires("fabric-api")
 	}
+
+	// Modrinth publishing is switched off. To publish there as well, uncomment this block.
+	// Token is read from "modrinth_token" in ~/.gradle/gradle.properties
+	// (needs the "Create versions", "Read versions" and "Write versions" scopes).
+	// modrinth {
+	// 	accessToken = providers.gradleProperty("modrinth_token")
+	// 	projectId = project.modrinth_project_id
+	// 	minecraftVersionList(project.publish_minecraft_versions)
+	// 	requires("fabric-api")
+	// }
 }
