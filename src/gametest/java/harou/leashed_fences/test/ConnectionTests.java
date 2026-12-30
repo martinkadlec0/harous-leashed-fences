@@ -19,6 +19,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -280,6 +281,36 @@ public class ConnectionTests {
 		}));
 	}
 
+	/** Shears cut what is on the knot, with or without the modifier key. What the player leads stays with the player. */
+	@GameTest(maxTicks = 200)
+	public void shearsLeaveThePlayersMobAlone(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			for (boolean sneak : List.of(false, true)) {
+				LeashFenceKnotEntity knot = scene.createKnot(TARGET_FENCE);
+				Mob onKnot = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(2.5, 1, 3.5));
+				onKnot.setLeashedTo(knot, true);
+				Mob led = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(3.5, 1, 2.5));
+				led.setLeashedTo(scene.player, true);
+				scene.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.SHEARS));
+
+				scene.player.setShiftKeyDown(sneak);
+				ClickDriver.rightClickKnot(scene.player, knot);
+				scene.player.setShiftKeyDown(false);
+
+				String click = sneak ? "modifier click: " : "click: ";
+				scene.check(!onKnot.isLeashed(), click + "the knot's mob is cut loose");
+				scene.check(led.getLeashHolder() == scene.player, click + "the player still leads their mob");
+				scene.check(scene.droppedLeads() == 1, click + "one lead is dropped (is " + scene.droppedLeads() + ")");
+
+				onKnot.discard();
+				led.discard();
+				scene.discardItems();
+			}
+
+			scene.player.getInventory().clearContent();
+		}));
+	}
+
 	/** In creative mode a lead from a knot uses up no lead, so dropping it gives none (Vanilla: the same for a mob). */
 	@GameTest(maxTicks = 200)
 	public void creativePlayerGetsNoLeadBack(GameTestHelper helper) {
@@ -392,6 +423,10 @@ public class ConnectionTests {
 		boolean connected(LeashFenceKnotEntity a, LeashFenceKnotEntity b) {
 			return KnotConnectionManager.getManager(a).getConnectedUuids().contains(b.getUUID())
 				&& KnotConnectionManager.getManager(b).getConnectedUuids().contains(a.getUUID());
+		}
+
+		void discardItems() {
+			level.getEntitiesOfClass(ItemEntity.class, area).forEach(Entity::discard);
 		}
 
 		int droppedLeads() {

@@ -206,7 +206,20 @@ public abstract class LeashFenceKnotEntityMixin extends BlockAttachedEntity impl
 	 * @Override
 	 */
 	public boolean canHaveALeashAttachedTo(Entity entity) {
-		return entity instanceof Player && Leashable.super.canHaveALeashAttachedTo(entity);
+		return entity instanceof Player && this.leashDistanceTo(entity) <= this.leashSnapDistance();
+	}
+
+	/**
+	 * Vanilla asks this before a modifier click ties the mobs the player leads to the clicked entity
+	 * (Entity.interact). A knot has its own handling of every click, and Vanilla's would get in the way: a
+	 * modifier click with shears would first tie the player's mobs to the knot, and then cut them loose with
+	 * everything else.
+	 * Whether a lead can go from the knot to something is {@link #canHaveALeashAttachedTo}.
+	 *
+	 * @Override
+	 */
+	public boolean canBeLeashed() {
+		return false;
 	}
 
 	/**
