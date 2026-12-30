@@ -11,9 +11,11 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -33,7 +35,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Fence connections over a long distance, and what a knot does when the knot at the other end can't be found.
+ * What happens to knots, their leads and their connections outside of a plain click: fence connections over a long
+ * distance, a knot whose other end can't be found, saving and loading, a knot that is destroyed.
  *
  * A lead normally breaks at 12 blocks. Mods that make leads unbreakable remove that limit ({@link LongLeads} does
  * the same here), and then the two knots of a connection can be so far apart that one is loaded and the other is
@@ -206,6 +209,92 @@ public class ConnectionTests {
 		}));
 	}
 
+	/** Nothing the player leads can be tied to the fence (too far away): no knot is left on it, and no sound plays. */
+	@GameTest(maxTicks = 200)
+	public void nothingToTieLeavesNoKnot(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			// Further from the fence than a lead reaches
+			Mob mob = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(11.5, 1, 11.5));
+			mob.setLeashedTo(scene.player, true);
+			SoundRecorder.clear();
+
+			ClickDriver.rightClickFence(scene.player, helper.absolutePos(TARGET_FENCE));
+
+			scene.check(scene.knotAt(TARGET_FENCE) == null, "the clicked fence has no knot");
+			scene.check(mob.getLeashHolder() == scene.player, "the player still leads the mob");
+			scene.check(SoundRecorder.played().isEmpty(), "no sound is played (is " + SoundRecorder.played() + ")");
+		}));
+	}
+
+	/** A knot the player leads is punched: the lead drops. */
+	@GameTest(maxTicks = 200)
+	public void ledKnotDropsLeadWhenPunched(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			LeashFenceKnotEntity knot = scene.ledKnot(TARGET_FENCE, scene.player);
+
+			knot.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(scene.player), 1.0F);
+
+			scene.check(knot.isRemoved(), "the knot is removed");
+			scene.check(scene.droppedLeads() == 1, "one lead is dropped");
+		}));
+	}
+
+	/** The fence of a knot the player leads is broken: the knot goes at once, and the lead drops. */
+	@GameTest(maxTicks = 200)
+	public void ledKnotDropsLeadWhenFenceIsBroken(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			LeashFenceKnotEntity knot = scene.ledKnot(TARGET_FENCE, scene.player);
+
+			helper.setBlock(TARGET_FENCE, Blocks.AIR);
+
+			scene.check(knot.isRemoved(), "the knot is removed");
+			scene.check(scene.droppedLeads() == 1, "one lead is dropped");
+		}));
+	}
+
+	/** Another fence takes the place of the knot's fence: the knot stays. */
+	@GameTest(maxTicks = 200)
+	public void knotStaysWhenFenceIsReplacedByFence(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			LeashFenceKnotEntity knot = scene.ledKnot(TARGET_FENCE, scene.player);
+
+			helper.setBlock(TARGET_FENCE, Blocks.SPRUCE_FENCE);
+
+			scene.check(!knot.isRemoved(), "the knot is still there");
+			scene.check(scene.droppedLeads() == 0, "no lead is dropped");
+		}));
+	}
+
+	/** A modifier click on a mob ties the mobs the player leads to it (Vanilla). A led knot is not one of them. */
+	@GameTest(maxTicks = 200)
+	public void ledKnotIsNotTiedToMob(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			LeashFenceKnotEntity knot = scene.ledKnot(TARGET_FENCE, scene.player);
+			Mob mob = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(3.5, 1, 2.5));
+
+			scene.player.setShiftKeyDown(true);
+			scene.player.interactOn(mob, InteractionHand.MAIN_HAND, Vec3.ZERO);
+			scene.player.setShiftKeyDown(false);
+
+			scene.check(((Leashable) knot).getLeashHolder() == scene.player, "the player still leads the knot");
+		}));
+	}
+
+	/** In creative mode a lead from a knot uses up no lead, so dropping it gives none (Vanilla: the same for a mob). */
+	@GameTest(maxTicks = 200)
+	public void creativePlayerGetsNoLeadBack(GameTestHelper helper) {
+		helper.runAfterDelay(100, () -> new Scene(helper).run(scene -> {
+			ServerPlayer creative = (ServerPlayer) helper.makeMockServerPlayer(GameType.CREATIVE);
+			creative.setPos(scene.player.getX(), scene.player.getY(), scene.player.getZ());
+			LeashFenceKnotEntity knot = scene.ledKnot(TARGET_FENCE, creative);
+
+			ClickDriver.rightClickKnot(creative, knot);
+
+			scene.check(knot.isRemoved(), "the knot is removed");
+			scene.check(scene.droppedLeads() == 0, "no lead is dropped");
+		}));
+	}
+
 	/** What a knot saves for one connection. Without the fence: what older versions of the mod saved. */
 	private static CompoundTag saved(UUID uuid, @Nullable BlockPos pos) {
 		CompoundTag tag = new CompoundTag();
@@ -278,8 +367,13 @@ public class ConnectionTests {
 
 		/** The far fence's knot, led by the player. */
 		LeashFenceKnotEntity ledFarKnot() {
-			LeashFenceKnotEntity knot = createKnot(FAR_FENCE);
-			((Leashable) knot).setLeashedTo(player, true);
+			return ledKnot(FAR_FENCE, player);
+		}
+
+		/** The knot of a fence, led by a player. */
+		LeashFenceKnotEntity ledKnot(BlockPos fence, ServerPlayer holder) {
+			LeashFenceKnotEntity knot = createKnot(fence);
+			((Leashable) knot).setLeashedTo(holder, true);
 			return knot;
 		}
 

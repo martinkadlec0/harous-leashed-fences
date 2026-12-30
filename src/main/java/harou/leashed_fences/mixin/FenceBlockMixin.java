@@ -7,6 +7,7 @@ import harou.leashed_fences.util.KnotInteractionHelper.HeldEntities;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.player.Player;
@@ -21,8 +22,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-import java.util.List;
 
 /**
  * Intercepts FenceBlock interactions to handle custom knot-to-knot connections
@@ -47,38 +46,26 @@ public abstract class FenceBlockMixin extends CrossCollisionBlock {
 			return;
 		}
 
-		// Collect ALL entities held by player first
 		HeldEntities held = new HeldEntities(player);
-		
-		// Check if there's a knot at this position
-		List<LeashFenceKnotEntity> leashKnotEntities = world.getEntitiesOfClass(
-			LeashFenceKnotEntity.class,
-			new net.minecraft.world.phys.AABB(pos),
-			e -> e.getPos().equals(pos)
-		);
-		var knot = !leashKnotEntities.isEmpty() ? leashKnotEntities.getFirst() : null;
-		var newKnot = knot == null;
-		// var heldByKnot = knot != null ? new HeldEntities(knot) : null;
-		var playerHoldsThisKnot = knot != null ? KnotInteractionHelper.isHoldingEntity(held, knot) : false;
-		
+
 		if (held.isEmpty()) {
-			// No knot / helds mobs / helds knot -> PASS
 			// Player picks up mobs only when interacting directly with a Knot
 			cir.setReturnValue(InteractionResult.PASS);
 			return;
-		} else if (playerHoldsThisKnot) {            
+		}
+
+		LeashFenceKnotEntity knot = LeashFenceKnotEntity.getKnot(world, pos).orElse(null);
+
+		if (knot != null && KnotInteractionHelper.isHoldingEntity(held, knot)) {
 			cir.setReturnValue(KnotInteractionActions.dropKnotToPlayerConnection(player, knot));
 			return;
-		} else {
-			if (knot == null) {
-				knot = LeashFenceKnotEntity.getOrCreateKnot(world, pos);
-				knot.playPlacementSound();
-			}
-			var result = KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot, !newKnot);
-			cir.setReturnValue(result);
-			return;
 		}
-		
+
+		if (knot == null) {
+			knot = LeashFenceKnotEntity.createKnot(world, pos);
+		}
+
+		cir.setReturnValue(KnotInteractionActions.passLeadsFromPlayerToKnot(player, knot));
 	}
 
 	/**
@@ -89,19 +76,15 @@ public abstract class FenceBlockMixin extends CrossCollisionBlock {
 	 */
 	@Override
 	protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel world, BlockPos pos, boolean moved) {
-		// Find any knot at this position
-		List<LeashFenceKnotEntity> knots = world.getEntitiesOfClass(
-			LeashFenceKnotEntity.class,
-			new net.minecraft.world.phys.AABB(pos),
-			knot -> knot.getPos().equals(pos)
-		);
-		
-		// This should be always just one knot (or none) as there can't be multiple knots at the same position
-		for (LeashFenceKnotEntity knot : knots) {
-			// Clean up custom connections
+		// Another fence took its place: the knot still has a fence
+		if (world.getBlockState(pos).is(BlockTags.FENCES)) {
+			return;
+		}
+
+		LeashFenceKnotEntity.getKnot(world, pos).ifPresent(knot -> {
 			knot.discard();
 			knot.dropItem(world, null);
-		}
+		});
 	}
 }
 

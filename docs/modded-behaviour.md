@@ -75,12 +75,15 @@
 - A knot that the player leads has to be loaded to be tied to a fence. Far enough away it is not, and then a click on a fence does not see it
 - Two fences can only be connected once. Tying a led knot to a fence it is already connected to drops that lead
 - A knot has one lead of its own. While another player leads a knot, it can't be connected to you, and a fence connection ending at it can't be picked up (Vanilla refuses a mob another player leads the same way). Everything else still works on that knot
+- Only a player can lead a knot. A modifier click on a mob or a boat ties the mobs you lead to it (Vanilla), but not a knot you lead
+- In creative mode a lead between a knot and you uses up no lead, and dropping it gives none back (Vanilla: the same for a mob)
 - One click on a knot never does both: if the player leads something, it is tied to the knot and nothing is picked up
 
 # Knot lifetime
 - A knot stays as long as it has a mob, a lead to a player or a connection to another knot. It is removed when the last of them is gone
-- Punching (left-click) the knot: the knot is removed, its mobs are released, and the leads of its mobs and of its fence connections drop
-- The fence is broken: the knot is removed at once (Vanilla: at the knot's next check, up to 5 seconds later)
+- Punching (left-click) the knot: the knot is removed, its mobs are released, and the leads of its mobs, of its fence connections and of its lead to a player drop
+- The fence is broken: the knot is removed at once, with the same drops (Vanilla: at the knot's next check, up to 5 seconds later). A fence replaced by another fence keeps its knot
+- A click that would make a new knot but can tie nothing to it (everything the player leads is too far from the fence) leaves no knot
 - Knots are saved with the world, together with their connections (Vanilla does not save knots)
 - A lead from a knot to a player is saved too. After loading it is back once the player is there. If the player does not show up within 5 seconds of the knot loading, the lead drops at the knot (Vanilla does the same for a mob a player leads)
 - A knot with a lead to a player or to another knot is drawn, with those leads, at any distance at which the client knows about it (Vanilla stops drawing a knot at 32 blocks)

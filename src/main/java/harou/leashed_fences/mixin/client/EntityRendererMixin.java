@@ -1,6 +1,5 @@
 package harou.leashed_fences.mixin.client;
 
-import harou.leashed_fences.api.KnotConnectionAccess;
 import harou.leashed_fences.api.LeashStateAccess;
 import harou.leashed_fences.util.KnotConnectionManager;
 
@@ -61,12 +60,8 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
 			return;
 		}
 		
-		if (!(knot instanceof KnotConnectionAccess access)) {
-			return;
-		}
-		
 		// Check if any custom connected knots are visible
-		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
+		KnotConnectionManager manager = KnotConnectionManager.getManager(knot);
 		List<LeashFenceKnotEntity> connectedKnots = manager.getConnectedKnots(knot);
 		
 		if (!connectedKnots.isEmpty()) {
@@ -104,12 +99,8 @@ public abstract class EntityRendererMixin<T extends Entity, S extends EntityRend
 			return;
 		}
 		
-		if (!(knot instanceof KnotConnectionAccess access)) {
-			return;
-		}
-		
 		// Get custom connections
-		KnotConnectionManager manager = access.leashedFences$getConnectionManager();
+		KnotConnectionManager manager = KnotConnectionManager.getManager(knot);
 		List<LeashFenceKnotEntity> connectedKnots = manager.getConnectedKnots(knot);
 		
 		if (connectedKnots.isEmpty()) {
